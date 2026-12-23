@@ -14,6 +14,12 @@ import { matchSimulator } from "./simulator/matchSimulator.js";
 import { wsHub } from "./websocket/wsHub.js";
 
 const startServer = async (): Promise<void> => {
+  if (!env.JWT_SECRET) {
+    console.warn(
+      "WARNING: JWT_SECRET is not set. /api/auth/signup and /api/auth/login will return 500 until configured in backend/.env."
+    );
+  }
+
   await connectDatabase();
   await ensureDemoMatch();
   await ensureAdminUser();

@@ -1,0 +1,24 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "5000:5000"
+    env_file:
+      - ./backend/.env
+    environment:
+      - NODE_ENV=production
+      - CLIENT_URL=http://localhost:5173
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+      args:
+        VITE_API_URL: http://localhost:5000
+        VITE_WS_URL: ws://localhost:5000
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

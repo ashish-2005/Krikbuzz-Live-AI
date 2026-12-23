@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import { NextFunction, Request, Response } from "express";
 import { z } from "zod";
+import { env } from "../config/env.js";
 import { User } from "../models/User.js";
 import { AppError } from "../utils/errors.js";
 import { signAuthToken } from "../utils/jwt.js";
@@ -24,6 +25,10 @@ export const signup = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!env.JWT_SECRET) {
+      throw new AppError(500, "JWT_SECRET is not configured on the server.");
+    }
+
     const { name, email, password } = signupSchema.parse(req.body);
 
     const existing = await User.findOne({ email }).lean();

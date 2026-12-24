@@ -9,7 +9,7 @@ import {
 import { wsHub } from "../websocket/wsHub.js";
 
 const DEFAULT_MODELS = {
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.5-flash-lite",
   groq: "llama-3.1-8b-instant",
   openrouter: "google/gemini-2.0-flash-001",
 } as const;
@@ -70,6 +70,8 @@ const callLlm = async (
       });
 
       if (!res.ok) {
+        const errBody = await res.text().catch(() => "");
+        console.warn(`Gemini LLM error (${res.status}):`, errBody.slice(0, 220));
         return null;
       }
 

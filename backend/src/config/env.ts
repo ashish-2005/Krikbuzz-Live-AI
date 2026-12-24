@@ -19,6 +19,7 @@ const envSchema = z.object({
     .transform((v) => v === "true"),
   LLM_PROVIDER: z.enum(["gemini", "groq", "openrouter"]).default("gemini"),
   LLM_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().optional(),
   REDIS_URL: z.string().optional(),
 });
@@ -30,4 +31,10 @@ if (!parsed.success) {
   throw new Error("Environment validation failed");
 }
 
-export const env = parsed.data;
+const resolvedApiKey =
+  parsed.data.LLM_API_KEY?.trim() || parsed.data.GEMINI_API_KEY?.trim() || undefined;
+
+export const env = {
+  ...parsed.data,
+  LLM_API_KEY: resolvedApiKey,
+};

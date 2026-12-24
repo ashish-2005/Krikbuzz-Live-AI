@@ -4,6 +4,7 @@ import { AskMatchPanel } from './components/AskMatchPanel'
 import { AuthModal } from './components/AuthModal'
 import { BallFeed } from './components/BallFeed'
 import { FanChatPanel } from './components/FanChatPanel'
+import { GameProgressChart } from './components/GameProgressChart'
 import { PredictionsPanel } from './components/PredictionsPanel'
 import { Scoreboard } from './components/Scoreboard'
 import { useMatchSocket } from './hooks/useMatchSocket'
@@ -20,7 +21,20 @@ import type {
 const MATCH_ID = 'demo'
 const TOKEN_KEY = 'krikbuzz_token'
 
-type MobileTab = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask'
+type SectionTab = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask'
+
+const NAV_ITEMS: ReadonlyArray<{
+  key: SectionTab
+  label: string
+  shortLabel: string
+  icon: string
+}> = [
+  { key: 'feed', label: 'Live Match', shortLabel: 'Live', icon: '⚡' },
+  { key: 'scorecard', label: 'Scorecard & Chart', shortLabel: 'Stats', icon: '📊' },
+  { key: 'predict', label: 'Predictions', shortLabel: 'Predict', icon: '🎯' },
+  { key: 'chat', label: 'Fan Chat', shortLabel: 'Chat', icon: '💬' },
+  { key: 'ask', label: 'Ask the Match AI', shortLabel: 'Ask AI', icon: '✨' },
+]
 
 export default function App() {
   const [match, setMatch] = useState<Match | null>(null)
@@ -38,7 +52,29 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [simulating, setSimulating] = useState(false)
-  const [activeTab, setActiveTab] = useState<MobileTab>('feed')
+  const [activeTab, setActiveTab] = useState<SectionTab>('feed')
+  const [clockText, setClockText] = useState<string>(() =>
+    new Date().toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata',
+    }),
+  )
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setClockText(
+        new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+          timeZone: 'Asia/Kolkata',
+        }),
+      )
+    }, 30_000)
+    return () => window.clearInterval(id)
+  }, [])
 
   // Restore user session if a token is saved
   useEffect(() => {
@@ -73,8 +109,8 @@ export default function App() {
       api.getChat(MATCH_ID, 50),
     ])
 
-    const startSeq = Math.max(0, matchRes.match.lastSeq - 30)
-    const ballsRes = await api.getBalls(MATCH_ID, startSeq, 50)
+    const startSeq = Math.max(0, matchRes.match.lastSeq - 48)
+    const ballsRes = await api.getBalls(MATCH_ID, startSeq, 60)
     const orderedDesc = [...ballsRes.balls].sort((a, b) => b.seq - a.seq)
     const latestSeq =
       orderedDesc.length > 0 ? orderedDesc[0].seq : matchRes.match.lastSeq
@@ -164,7 +200,7 @@ export default function App() {
     onBall: (ball) => {
       setBalls((prev) => {
         if (prev.some((b) => b.seq === ball.seq)) return prev
-        return [ball, ...prev].slice(0, 80)
+        return [ball, ...prev].slice(0, 120)
       })
       setMatch((prev) =>
         prev
@@ -174,7 +210,6 @@ export default function App() {
             }
           : prev,
       )
-      // Refresh scorecard stats periodically on wickets or over completion
       if (ball.isWicket || (ball.isLegal && ball.legalBallsAfter % 6 === 0)) {
         void api
           .getMatch(MATCH_ID)
@@ -257,121 +292,261 @@ export default function App() {
   )
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
+    <div className="layout-root">
+      {/* Desktop Left Sidebar (Crickiz / Cricket Now style) */}
+      <aside className="sidebar" aria-label="Main navigation">
+        <div className="sidebar-brand">
           <div className="brand-mark" aria-hidden="true">
             KL
           </div>
           <div>
-            <h1>Krikbuzz Live AI</h1>
-            <p>Real-time match centre</p>
+            <h1>Krikbuzz Live</h1>
+            <span>AI Match Centre</span>
           </div>
         </div>
 
-        <div className="topbar-actions">
-          {user ? (
-            <>
-              <span className="badge badge-accent">
-                {user.name} · {user.role}
+        <div className="sidebar-promo">
+          <div className="sidebar-promo-title">⚡ Real-Time WebSocket</div>
+          <div className="sidebar-promo-sub">
+            Sub-second fan-out with automatic replay using sequence numbers.
+          </div>
+        </div>
+
+        <nav className="sidebar-nav">
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className={`sidebar-link ${activeTab === item.key ? 'active' : ''}`}
+              onClick={() => setActiveTab(item.key)}
+            >
+              <span className="nav-icon" aria-hidden="true">
+                {item.icon}
               </span>
-              <button type="button" className="btn btn-sm" onClick={handleLogout}>
-                Log out
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setAuthOpen(true)}
-            >
-              Sign In
+              <span>{item.label}</span>
+              {item.key === 'feed' && (
+                <span className="nav-count">{balls.length}</span>
+              )}
+              {item.key === 'chat' && (
+                <span className="nav-count">{chatMessages.length}</span>
+              )}
+              {item.key === 'predict' && (
+                <span className="nav-count">{leaderboard.length}</span>
+              )}
             </button>
-          )}
-        </div>
-      </header>
+          ))}
+        </nav>
 
-      <main>
-        {loadError && (
-          <div className="alert alert-error" role="alert">
-            {loadError}{' '}
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ marginLeft: 8 }}
-              onClick={() => void loadInitialData()}
-            >
-              Retry
-            </button>
+        <div className="sidebar-footer">
+          <div className="sidebar-status-box">
+            <div>
+              Stream:{' '}
+              <strong
+                style={{
+                  color:
+                    wsStatus === 'live'
+                      ? '#6ee7b7'
+                      : wsStatus === 'offline'
+                        ? '#fca5a5'
+                        : '#fcd34d',
+                }}
+              >
+                {wsStatus.toUpperCase()}
+              </strong>
+            </div>
+            <div>
+              Last seq: <strong>#{match?.lastSeq ?? 0}</strong>
+            </div>
+            <div>
+              Match ID: <strong>{MATCH_ID}</strong>
+            </div>
           </div>
-        )}
+        </div>
+      </aside>
 
-        {loading && !match ? (
-          <div className="card empty-state">Connecting to live match…</div>
-        ) : match ? (
-          <>
-            <Scoreboard
-              match={match}
-              recentBalls={balls}
-              wsStatus={wsStatus}
-              user={user}
-              simulating={simulating}
-              onSimulateBall={() => void handleSimulateBall()}
-            />
+      {/* Right Main Column */}
+      <div className="content-column">
+        <header className="topbar">
+          <div className="mobile-only-brand">
+            <div
+              className="brand-mark"
+              style={{ width: 32, height: 32, fontSize: 13 }}
+              aria-hidden="true"
+            >
+              KL
+            </div>
+            <h1>Krikbuzz Live</h1>
+          </div>
 
-            {match.inningsSummaries && match.inningsSummaries.length > 0 && (
-              <section className="card" style={{ marginBottom: 16 }} aria-label="AI Innings Summaries">
-                <div className="card-header">
-                  <h3 className="card-title">AI Innings Summary</h3>
-                  <span className="badge badge-accent">Highlights</span>
-                </div>
-                {match.inningsSummaries.map((s) => (
-                  <div key={s.innings} style={{ marginBottom: 10 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>
-                      Innings {s.innings}: {match.teams[s.battingTeam].name}{' '}
-                      {s.runs}/{s.wickets} ({s.overs} ov)
-                    </div>
-                    <p style={{ margin: '0 0 6px', fontSize: 13, color: 'var(--text-muted)' }}>
-                      {s.summary}
-                    </p>
-                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
-                      {s.highlights.map((h, idx) => (
-                        <li key={idx}>{h}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </section>
+          <div className="topbar-meta">
+            <div className="ist-clock">
+              {clockText}
+              <small>IST</small>
+            </div>
+            {match && (
+              <div className="topbar-match-summary">
+                <strong>{match.title}</strong> · {match.venue}
+              </div>
             )}
+          </div>
 
-            <nav className="mobile-tabs" aria-label="Match sections">
-              {(
-                [
-                  ['feed', 'Feed'],
-                  ['scorecard', 'Stats'],
-                  ['predict', 'Predict'],
-                  ['chat', 'Chat'],
-                  ['ask', 'Ask AI'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`tab-btn ${activeTab === key ? 'active' : ''}`}
-                  onClick={() => setActiveTab(key)}
-                >
-                  {label}
+          <div className="topbar-actions">
+            {user ? (
+              <>
+                <span className="badge badge-accent">
+                  {user.name} · {user.role}
+                </span>
+                <button type="button" className="btn btn-sm" onClick={handleLogout}>
+                  Log out
                 </button>
-              ))}
-            </nav>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setAuthOpen(true)}
+              >
+                Sign In
+              </button>
+            )}
+          </div>
+        </header>
 
-            <div className="workspace-grid">
-              <div className="col-stack">
-                <div className={activeTab !== 'feed' ? 'panel-hidden-mobile' : ''}>
-                  <BallFeed balls={balls} loading={loading} />
+        <main className="main-wrap">
+          {/* Top Live Ticker Ribbon (GameChat style) */}
+          {match && (
+            <div className="ticker-strip" aria-label="Live match metrics">
+              <span className="ticker-item">
+                <span className="pulse-dot" />
+                <strong>{match.teams[match.score.battingTeam].shortName}</strong>{' '}
+                {match.score.runs}/{match.score.wickets} ({match.score.overs})
+              </span>
+              <span className="ticker-item">
+                CRR <strong>{match.score.runRate.toFixed(2)}</strong>
+              </span>
+              <span className="ticker-item">
+                Cycle <strong>#{match.cycle}</strong>
+              </span>
+              <span className="ticker-item">
+                Seq <strong>#{match.lastSeq}</strong>
+              </span>
+              <span className="ticker-item">
+                Format <strong>{match.format}</strong>
+              </span>
+              <span className="ticker-item">
+                Fans on Board <strong>{leaderboard.length}</strong>
+              </span>
+            </div>
+          )}
+
+          {loadError && (
+            <div className="alert alert-error" role="alert">
+              {loadError}{' '}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginLeft: 8 }}
+                onClick={() => void loadInitialData()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loading && !match ? (
+            <div className="card empty-state">Connecting to live match…</div>
+          ) : match ? (
+            <>
+              <Scoreboard
+                match={match}
+                recentBalls={balls}
+                wsStatus={wsStatus}
+                user={user}
+                simulating={simulating}
+                onSimulateBall={() => void handleSimulateBall()}
+              />
+
+              {match.inningsSummaries && match.inningsSummaries.length > 0 && (
+                <section
+                  className="card"
+                  style={{ marginBottom: 16 }}
+                  aria-label="AI Innings Summaries"
+                >
+                  <div className="card-header">
+                    <h3 className="card-title">AI Innings Summary</h3>
+                    <span className="badge badge-accent">Highlights</span>
+                  </div>
+                  {match.inningsSummaries.map((s) => (
+                    <div key={s.innings} style={{ marginBottom: 10 }}>
+                      <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>
+                        Innings {s.innings}: {match.teams[s.battingTeam].name}{' '}
+                        {s.runs}/{s.wickets} ({s.overs} ov)
+                      </div>
+                      <p
+                        style={{
+                          margin: '0 0 6px',
+                          fontSize: 13,
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        {s.summary}
+                      </p>
+                      <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
+                        {s.highlights.map((h, idx) => (
+                          <li key={idx}>{h}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </section>
+              )}
+
+              {activeTab === 'feed' && (
+                <div className="workspace-grid">
+                  {/* Primary Left Column */}
+                  <div className="col-stack">
+                    <BallFeed balls={balls} loading={loading} />
+                    <div className="desktop-only">
+                      <GameProgressChart match={match} balls={balls} />
+                    </div>
+                  </div>
+
+                  {/* Secondary Right Rail */}
+                  <div className="col-stack desktop-only">
+                    <AskMatchPanel matchId={MATCH_ID} token={token} />
+                    <PredictionsPanel
+                      match={match}
+                      user={user}
+                      token={token}
+                      predictions={predictions}
+                      leaderboard={leaderboard}
+                      onPredictionCreated={(p) =>
+                        setPredictions((prev) => [p, ...prev])
+                      }
+                      onRequireAuth={() => setAuthOpen(true)}
+                    />
+                    <FanChatPanel
+                      matchId={MATCH_ID}
+                      messages={chatMessages}
+                      user={user}
+                      token={token}
+                      onRequireAuth={() => setAuthOpen(true)}
+                      onMessageSent={(msg) =>
+                        setChatMessages((prev) =>
+                          prev.some((m) => m.id === msg.id)
+                            ? prev
+                            : [...prev, msg].slice(-100),
+                        )
+                      }
+                    />
+                  </div>
                 </div>
+              )}
 
-                <div className={activeTab !== 'scorecard' ? 'panel-hidden-mobile' : ''}>
+              {activeTab === 'scorecard' && (
+                <div className="col-stack">
+                  <GameProgressChart match={match} balls={balls} />
+
                   <section className="card" aria-label="Current innings scorecard">
                     <div className="card-header">
                       <h3 className="card-title">
@@ -384,11 +559,14 @@ export default function App() {
                       )}
                     </div>
 
-                    {!currentInningsStats || currentInningsStats.batters.length === 0 ? (
-                      <div className="empty-state">Scorecard updates after the first ball.</div>
+                    {!currentInningsStats ||
+                    currentInningsStats.batters.length === 0 ? (
+                      <div className="empty-state">
+                        Scorecard updates after the first ball.
+                      </div>
                     ) : (
-                      <>
-                        <table className="stats-table" style={{ marginBottom: 14 }}>
+                      <div className="scorecard-tables-grid">
+                        <table className="stats-table">
                           <thead>
                             <tr>
                               <th>Batter</th>
@@ -405,7 +583,12 @@ export default function App() {
                                 <td>
                                   <strong>{b.name}</strong>
                                   {b.isOut ? (
-                                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                                    <div
+                                      style={{
+                                        fontSize: 10.5,
+                                        color: 'var(--text-muted)',
+                                      }}
+                                    >
                                       {b.dismissal}
                                     </div>
                                   ) : (
@@ -448,18 +631,14 @@ export default function App() {
                             ))}
                           </tbody>
                         </table>
-                      </>
+                      </div>
                     )}
                   </section>
                 </div>
-              </div>
+              )}
 
-              <div className="col-stack">
-                <div className={activeTab !== 'ask' ? 'panel-hidden-mobile' : ''}>
-                  <AskMatchPanel matchId={MATCH_ID} token={token} />
-                </div>
-
-                <div className={activeTab !== 'predict' ? 'panel-hidden-mobile' : ''}>
+              {activeTab === 'predict' && (
+                <div className="focused-panel">
                   <PredictionsPanel
                     match={match}
                     user={user}
@@ -472,8 +651,10 @@ export default function App() {
                     onRequireAuth={() => setAuthOpen(true)}
                   />
                 </div>
+              )}
 
-                <div className={activeTab !== 'chat' ? 'panel-hidden-mobile' : ''}>
+              {activeTab === 'chat' && (
+                <div className="focused-panel chat-focused">
                   <FanChatPanel
                     matchId={MATCH_ID}
                     messages={chatMessages}
@@ -489,11 +670,35 @@ export default function App() {
                     }
                   />
                 </div>
-              </div>
-            </div>
-          </>
-        ) : null}
-      </main>
+              )}
+
+              {activeTab === 'ask' && (
+                <div className="focused-panel">
+                  <AskMatchPanel matchId={MATCH_ID} token={token} />
+                </div>
+              )}
+            </>
+          ) : null}
+        </main>
+      </div>
+
+      {/* Fixed Mobile Bottom Navigation Bar (eSportBuzz style) */}
+      <nav className="bottom-nav" aria-label="Mobile navigation">
+        {NAV_ITEMS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`bottom-nav-btn ${activeTab === item.key ? 'active' : ''}`}
+            onClick={() => setActiveTab(item.key)}
+            aria-current={activeTab === item.key ? 'page' : undefined}
+          >
+            <span className="bottom-nav-icon" aria-hidden="true">
+              {item.icon}
+            </span>
+            <span>{item.shortLabel}</span>
+          </button>
+        ))}
+      </nav>
 
       <AuthModal
         open={authOpen}

@@ -19,8 +19,9 @@ Built with **React 19 + Vite + TypeScript**, **Node.js + Express 5 + TypeScript*
 | M7 Mobile-first accessible UI | Done | Responsive tabs (mobile) + 2-column grid (desktop), loading/empty/error states |
 | G2 AI innings summary (3 highlights) | Done | Generated and broadcast at innings end |
 | Always-live `demo` simulator | Done | Runs every `2.5s` (≤ `3s`), loops forever with strictly monotonic `seq` |
+| Bonus: Voice *"Ask the Match"* | Done | Web Speech API mic input + auto-submit + read-aloud (`speechSynthesis`) |
 | G1 Redis pub/sub multi-instance WS | Pending | Optional scaling enhancement |
-| Bonus (PWA / Voice Ask / Push) | Pending | Planned after deployment verification |
+| Bonus: PWA / Wicket Push | Pending | Planned next |
 
 ---
 

@@ -20,6 +20,8 @@ import type {
 
 const MATCH_ID = 'demo'
 const TOKEN_KEY = 'krikbuzz_token'
+const ALERTS_KEY = 'krikbuzz_wicket_alerts'
+const CACHE_KEY = 'krikbuzz_cached_match'
 
 type SectionTab = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask'
 
@@ -53,6 +55,15 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false)
   const [simulating, setSimulating] = useState(false)
   const [activeTab, setActiveTab] = useState<SectionTab>('feed')
+  const [usingCachedSnapshot, setUsingCachedSnapshot] = useState(false)
+  const [wicketAlertsEnabled, setWicketAlertsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return false
+    return (
+      localStorage.getItem(ALERTS_KEY) === 'true' &&
+      Notification.permission === 'granted'
+    )
+  })
+  const [alertNotice, setAlertNotice] = useState<string | null>(null)
   const [clockText, setClockText] = useState<string>(() =>
     new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
@@ -124,6 +135,19 @@ export default function App() {
     }
   }, [])
 
+  // Persist latest match snapshot for offline scorecard viewing
+  useEffect(() => {
+    if (!match) return
+    try {
+      localStorage.setItem(
+        CACHE_KEY,
+        JSON.stringify({ match, balls: balls.slice(0, 30), savedAt: Date.now() }),
+      )
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [match, balls])
+
   const loadInitialData = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
@@ -134,6 +158,7 @@ export default function App() {
       setChatMessages(data.messages)
       setBalls(data.balls)
       setInitialSince(data.latestSeq)
+      setUsingCachedSnapshot(false)
     } catch (err) {
       setLoadError(
         err instanceof ApiError
@@ -156,9 +181,25 @@ export default function App() {
         setBalls(data.balls)
         setInitialSince(data.latestSeq)
         setLoadError(null)
+        setUsingCachedSnapshot(false)
       })
       .catch((err: unknown) => {
         if (cancelled) return
+        // Fall back to cached scorecard snapshot when offline / backend unreachable
+        try {
+          const raw = localStorage.getItem(CACHE_KEY)
+          if (raw) {
+            const cached = JSON.parse(raw) as { match?: Match; balls?: BallEvent[] }
+            if (cached.match) {
+              setMatch(cached.match)
+              if (Array.isArray(cached.balls)) setBalls(cached.balls)
+              setUsingCachedSnapshot(true)
+              return
+            }
+          }
+        } catch {
+          // Ignore invalid cache
+        }
         setLoadError(
           err instanceof ApiError
             ? err.message
@@ -210,6 +251,25 @@ export default function App() {
             }
           : prev,
       )
+      // Trigger browser notification on live wickets when enabled
+      if (
+        ball.isWicket &&
+        wicketAlertsEnabled &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification('WICKET! — Krikbuzz Live AI', {
+            body: `${ball.dismissedPlayer ?? ball.batter} out (${ball.wicketType?.replace('_', ' ') ?? 'wicket'}) · ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets} (${ball.scoreAfter.overs} ov)`,
+            icon: '/favicon.svg',
+            tag: `wicket-${ball.seq}`,
+          })
+        } catch {
+          // Ignore notification errors in restricted contexts
+        }
+      }
+
       if (ball.isWicket || (ball.isLegal && ball.legalBallsAfter % 6 === 0)) {
         void api
           .getMatch(MATCH_ID)
@@ -273,6 +333,39 @@ export default function App() {
     setToken(null)
     setUser(null)
     setPredictions([])
+  }
+
+  const handleToggleWicketAlerts = async () => {
+    setAlertNotice(null)
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setAlertNotice('Browser notifications are not supported on this device.')
+      return
+    }
+
+    if (wicketAlertsEnabled) {
+      setWicketAlertsEnabled(false)
+      localStorage.setItem(ALERTS_KEY, 'false')
+      return
+    }
+
+    if (Notification.permission === 'granted') {
+      setWicketAlertsEnabled(true)
+      localStorage.setItem(ALERTS_KEY, 'true')
+      return
+    }
+
+    if (Notification.permission === 'denied') {
+      setAlertNotice('Notifications are blocked in browser settings.')
+      return
+    }
+
+    const permission = await Notification.requestPermission()
+    if (permission === 'granted') {
+      setWicketAlertsEnabled(true)
+      localStorage.setItem(ALERTS_KEY, 'true')
+    } else {
+      setAlertNotice('Enable notification permission to get wicket alerts.')
+    }
   }
 
   const handleSimulateBall = async () => {
@@ -391,6 +484,15 @@ export default function App() {
           </div>
 
           <div className="topbar-actions">
+            <button
+              type="button"
+              className={`btn btn-sm ${wicketAlertsEnabled ? 'btn-accent' : ''}`}
+              onClick={() => void handleToggleWicketAlerts()}
+              aria-pressed={wicketAlertsEnabled}
+              title="Toggle browser notifications for wickets"
+            >
+              {wicketAlertsEnabled ? '🔔 Alerts On' : '🔕 Alerts'}
+            </button>
             {user ? (
               <>
                 <span className="badge badge-accent">
@@ -436,6 +538,26 @@ export default function App() {
               <span className="ticker-item">
                 Fans on Board <strong>{leaderboard.length}</strong>
               </span>
+            </div>
+          )}
+
+          {usingCachedSnapshot && (
+            <div className="alert alert-info" role="status">
+              Showing your cached offline scorecard snapshot. Reconnect to resume live updates.{' '}
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ marginLeft: 8 }}
+                onClick={() => void loadInitialData()}
+              >
+                Reconnect
+              </button>
+            </div>
+          )}
+
+          {alertNotice && (
+            <div className="alert alert-info" role="status">
+              {alertNotice}
             </div>
           )}
 

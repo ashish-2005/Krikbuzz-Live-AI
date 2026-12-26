@@ -394,7 +394,9 @@ class MatchSimulator {
     return state;
   }
 
-  private async stepMatch(matchId: string) {
+  private async stepMatch(
+    matchId: string
+  ): Promise<ReturnType<typeof serializeBallEvent>> {
     const match = await getMatchOrThrow(matchId);
 
     // If a demo cycle finished previously, seamlessly loop into a fresh cycle while keeping seq monotonic!
@@ -467,36 +469,72 @@ class MatchSimulator {
       dismissedPlayer,
     });
 
-    const ballDoc = await Ball.create({
-      matchId: match.matchId,
-      cycle: match.cycle,
-      seq,
-      innings: match.currentInnings,
-      over: currentOver,
-      ballInOver,
-      legalBallsAfter,
-      isLegal: outcome.isLegal,
-      extrasType: outcome.extrasType,
-      runsBat: outcome.runsBat,
-      runsExtra: outcome.runsExtra,
-      runsTotal,
-      isWicket: outcome.isWicket,
-      wicketType: outcome.wicketType,
-      batter: state.striker,
-      nonStriker: state.nonStriker,
-      bowler: state.bowler,
-      dismissedPlayer,
-      scoreAfter: {
-        runs: newRuns,
-        wickets: newWickets,
-        legalBalls: legalBallsAfter,
-        overs: newOvers,
-        runRate: newRunRate,
-      },
-      commentary,
-      aiCommentary: null,
-      eventTimestamp: new Date(),
-    });
+    let ballDoc: IBall;
+    try {
+      ballDoc = await Ball.create({
+        matchId: match.matchId,
+        cycle: match.cycle,
+        seq,
+        innings: match.currentInnings,
+        over: currentOver,
+        ballInOver,
+        legalBallsAfter,
+        isLegal: outcome.isLegal,
+        extrasType: outcome.extrasType,
+        runsBat: outcome.runsBat,
+        runsExtra: outcome.runsExtra,
+        runsTotal,
+        isWicket: outcome.isWicket,
+        wicketType: outcome.wicketType,
+        batter: state.striker,
+        nonStriker: state.nonStriker,
+        bowler: state.bowler,
+        dismissedPlayer,
+        scoreAfter: {
+          runs: newRuns,
+          wickets: newWickets,
+          legalBalls: legalBallsAfter,
+          overs: newOvers,
+          runRate: newRunRate,
+        },
+        commentary,
+        aiCommentary: null,
+        eventTimestamp: new Date(),
+      });
+    } catch (err) {
+      const mongoErr = err as { code?: number };
+      if (mongoErr && mongoErr.code === 11000) {
+        // Self-heal if Match.lastSeq drifted behind the latest persisted Ball after a crash
+        const latestBall = await Ball.findOne({ matchId: match.matchId })
+          .sort({ seq: -1 })
+          .lean();
+        if (latestBall && latestBall.seq >= match.lastSeq) {
+          match.lastSeq = latestBall.seq;
+          if (
+            latestBall.cycle === match.cycle &&
+            latestBall.innings === match.currentInnings
+          ) {
+            match.score = {
+              ...match.score,
+              runs: latestBall.scoreAfter.runs,
+              wickets: latestBall.scoreAfter.wickets,
+              legalBalls: latestBall.scoreAfter.legalBalls,
+              overs: latestBall.scoreAfter.overs,
+              runRate: latestBall.scoreAfter.runRate,
+              currentOver: Math.floor(latestBall.scoreAfter.legalBalls / 6) + 1,
+              ballInOver: latestBall.scoreAfter.legalBalls % 6,
+            };
+          }
+          await match.save();
+          this.states.delete(match.matchId);
+          console.warn(
+            `Recovered '${match.matchId}' lastSeq drift -> ${latestBall.seq}. Resuming simulation.`
+          );
+          return this.stepMatch(match.matchId);
+        }
+      }
+      throw err;
+    }
 
     // Update strike / wicket state in memory
     if (outcome.isWicket && dismissedPlayer) {

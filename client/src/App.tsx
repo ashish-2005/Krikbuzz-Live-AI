@@ -23,6 +23,90 @@ const TOKEN_KEY = 'krikbuzz_token'
 const ALERTS_KEY = 'krikbuzz_wicket_alerts'
 const CACHE_KEY = 'krikbuzz_cached_match'
 
+type AlertSoundKind = 'wicket' | 'six' | 'four' | 'win'
+
+const playMatchChime = (kind: AlertSoundKind) => {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext
+    if (!AudioCtx) return
+
+    const ctx = new AudioCtx()
+    const now = ctx.currentTime
+
+    const notes =
+      kind === 'win'
+        ? [
+            // ~10-second celebratory stadium fanfare
+            { freq: 523.25, start: 0.0, dur: 0.25, type: 'triangle' as OscillatorType },
+            { freq: 659.25, start: 0.24, dur: 0.25, type: 'triangle' as OscillatorType },
+            { freq: 783.99, start: 0.48, dur: 0.25, type: 'triangle' as OscillatorType },
+            { freq: 1046.5, start: 0.72, dur: 0.55, type: 'triangle' as OscillatorType },
+            { freq: 783.99, start: 1.35, dur: 0.22, type: 'triangle' as OscillatorType },
+            { freq: 1046.5, start: 1.6, dur: 0.65, type: 'triangle' as OscillatorType },
+            { freq: 587.33, start: 2.35, dur: 0.24, type: 'triangle' as OscillatorType },
+            { freq: 698.46, start: 2.6, dur: 0.24, type: 'triangle' as OscillatorType },
+            { freq: 880.0, start: 2.85, dur: 0.3, type: 'triangle' as OscillatorType },
+            { freq: 1174.66, start: 3.16, dur: 0.6, type: 'triangle' as OscillatorType },
+            { freq: 659.25, start: 3.85, dur: 0.25, type: 'triangle' as OscillatorType },
+            { freq: 783.99, start: 4.1, dur: 0.25, type: 'triangle' as OscillatorType },
+            { freq: 987.77, start: 4.35, dur: 0.3, type: 'triangle' as OscillatorType },
+            { freq: 1046.5, start: 4.66, dur: 0.75, type: 'triangle' as OscillatorType },
+            { freq: 523.25, start: 5.5, dur: 0.3, type: 'sawtooth' as OscillatorType },
+            { freq: 659.25, start: 5.8, dur: 0.3, type: 'sawtooth' as OscillatorType },
+            { freq: 783.99, start: 6.1, dur: 0.3, type: 'sawtooth' as OscillatorType },
+            { freq: 1046.5, start: 6.4, dur: 0.8, type: 'triangle' as OscillatorType },
+            { freq: 1318.51, start: 7.25, dur: 0.7, type: 'triangle' as OscillatorType },
+            { freq: 1046.5, start: 8.0, dur: 0.45, type: 'triangle' as OscillatorType },
+            { freq: 1318.51, start: 8.48, dur: 0.45, type: 'triangle' as OscillatorType },
+            { freq: 1567.98, start: 8.95, dur: 1.05, type: 'triangle' as OscillatorType },
+          ]
+        : kind === 'wicket'
+          ? [
+              { freq: 440, start: 0, dur: 0.16, type: 'sawtooth' as OscillatorType },
+              { freq: 349.23, start: 0.15, dur: 0.18, type: 'sawtooth' as OscillatorType },
+              { freq: 261.63, start: 0.31, dur: 0.28, type: 'triangle' as OscillatorType },
+            ]
+          : kind === 'six'
+            ? [
+                { freq: 523.25, start: 0, dur: 0.12, type: 'triangle' as OscillatorType },
+                { freq: 659.25, start: 0.11, dur: 0.12, type: 'triangle' as OscillatorType },
+                { freq: 783.99, start: 0.22, dur: 0.14, type: 'triangle' as OscillatorType },
+                { freq: 1046.5, start: 0.34, dur: 0.26, type: 'triangle' as OscillatorType },
+              ]
+            : [
+                { freq: 659.25, start: 0, dur: 0.12, type: 'triangle' as OscillatorType },
+                { freq: 880, start: 0.12, dur: 0.2, type: 'triangle' as OscillatorType },
+              ]
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = note.type
+      osc.frequency.setValueAtTime(note.freq, now + note.start)
+      gain.gain.setValueAtTime(0.001, now + note.start)
+      gain.gain.exponentialRampToValueAtTime(
+        kind === 'wicket' ? 0.16 : kind === 'win' ? 0.15 : 0.2,
+        now + note.start + 0.02,
+      )
+      gain.gain.exponentialRampToValueAtTime(0.001, now + note.start + note.dur)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now + note.start)
+      osc.stop(now + note.start + note.dur + 0.02)
+    }
+
+    const cleanupMs = kind === 'win' ? 10_500 : 900
+    window.setTimeout(() => {
+      void ctx.close().catch(() => undefined)
+    }, cleanupMs)
+  } catch {
+    // Ignore audio errors if blocked by browser autoplay policy
+  }
+}
+
 type SectionTab = 'feed' | 'scorecard' | 'predict' | 'chat' | 'ask'
 
 const NAV_ITEMS: ReadonlyArray<{
@@ -251,22 +335,38 @@ export default function App() {
             }
           : prev,
       )
-      // Trigger browser notification on live wickets when enabled
-      if (
-        ball.isWicket &&
-        wicketAlertsEnabled &&
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        try {
-          new Notification('WICKET! — Krikbuzz Live AI', {
-            body: `${ball.dismissedPlayer ?? ball.batter} out (${ball.wicketType?.replace('_', ' ') ?? 'wicket'}) · ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets} (${ball.scoreAfter.overs} ov)`,
-            icon: '/favicon.svg',
-            tag: `wicket-${ball.seq}`,
-          })
-        } catch {
-          // Ignore notification errors in restricted contexts
+      // Trigger distinct sound chime + browser notification on wickets, 6s, and 4s
+      if (wicketAlertsEnabled && (ball.isWicket || ball.runsBat === 6 || ball.runsBat === 4)) {
+        const kind: AlertSoundKind = ball.isWicket
+          ? 'wicket'
+          : ball.runsBat === 6
+            ? 'six'
+            : 'four'
+        playMatchChime(kind)
+
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          try {
+            const title = ball.isWicket
+              ? 'WICKET! — Krikbuzz Live AI'
+              : ball.runsBat === 6
+                ? 'SIX! — Krikbuzz Live AI'
+                : 'FOUR! — Krikbuzz Live AI'
+            const body = ball.isWicket
+              ? `${ball.dismissedPlayer ?? ball.batter} out (${ball.wicketType?.replace('_', ' ') ?? 'wicket'}) · ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets} (${ball.scoreAfter.overs} ov)`
+              : `${ball.batter} hits ${ball.runsBat === 6 ? 'a massive SIX' : 'a crisp FOUR'} off ${ball.bowler}! · ${ball.scoreAfter.runs}/${ball.scoreAfter.wickets} (${ball.scoreAfter.overs} ov)`
+
+            new Notification(title, {
+              body,
+              icon: '/favicon.svg',
+              tag: `${kind}-${ball.seq}`,
+            })
+          } catch {
+            // Ignore notification errors in restricted contexts
+          }
         }
       }
 
@@ -289,8 +389,32 @@ export default function App() {
       )
     },
     onScoreUpdate: (payload) => {
-      setMatch((prev) =>
-        prev
+      setMatch((prev) => {
+        if (
+          prev &&
+          prev.status !== 'completed' &&
+          payload.status === 'completed' &&
+          wicketAlertsEnabled
+        ) {
+          playMatchChime('win')
+          if (
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              new Notification('MATCH COMPLETE! — Krikbuzz Live AI', {
+                body: payload.resultText ?? 'A thrilling match just finished!',
+                icon: '/favicon.svg',
+                tag: `win-${payload.cycle}`,
+              })
+            } catch {
+              // Ignore notification errors
+            }
+          }
+        }
+
+        return prev
           ? {
               ...prev,
               cycle: payload.cycle,
@@ -299,8 +423,8 @@ export default function App() {
               status: payload.status,
               resultText: payload.resultText,
             }
-          : prev,
-      )
+          : prev
+      })
     },
     onChat: (message) => {
       setChatMessages((prev) => {
@@ -351,6 +475,7 @@ export default function App() {
     if (Notification.permission === 'granted') {
       setWicketAlertsEnabled(true)
       localStorage.setItem(ALERTS_KEY, 'true')
+      playMatchChime('six')
       return
     }
 
@@ -363,6 +488,7 @@ export default function App() {
     if (permission === 'granted') {
       setWicketAlertsEnabled(true)
       localStorage.setItem(ALERTS_KEY, 'true')
+      playMatchChime('six')
     } else {
       setAlertNotice('Enable notification permission to get wicket alerts.')
     }

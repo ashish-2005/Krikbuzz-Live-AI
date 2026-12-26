@@ -125,12 +125,15 @@ export function AskMatchPanel({ matchId, token }: AskMatchPanelProps) {
     }
 
     setError(null)
+    setQuestion('')
     const recognition = new Ctor()
-    recognition.lang = 'en-IN'
+    recognition.lang = navigator.language?.startsWith('en') ? navigator.language : 'en-IN'
     recognition.interimResults = true
     recognition.maxAlternatives = 1
 
     let finalTranscript = ''
+    let latestTranscript = ''
+    let hadError = false
 
     recognition.onresult = (event) => {
       let combined = ''
@@ -141,15 +144,21 @@ export function AskMatchPanel({ matchId, token }: AskMatchPanelProps) {
           finalTranscript = combined.trim()
         }
       }
-      setQuestion(combined.trim())
+      latestTranscript = combined.trim()
+      setQuestion(latestTranscript)
     }
 
     recognition.onerror = (event) => {
+      hadError = true
       setListening(false)
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setError('Microphone permission denied. Allow mic access to use voice Q&A.')
+        setError('Microphone permission denied. Click the lock icon in your address bar and allow Microphone access.')
       } else if (event.error === 'no-speech') {
-        setError('No speech detected. Tap the mic and try again.')
+        setError('No speech detected. Speak clearly near your mic and try again.')
+      } else if (event.error === 'network') {
+        setError('Speech service needs an internet connection (or try typing your question).')
+      } else if (event.error === 'audio-capture') {
+        setError('No microphone detected. Check your mic input device in Windows settings.')
       } else if (event.error !== 'aborted') {
         setError(`Voice error: ${event.error}`)
       }
@@ -157,8 +166,9 @@ export function AskMatchPanel({ matchId, token }: AskMatchPanelProps) {
 
     recognition.onend = () => {
       setListening(false)
-      if (finalTranscript) {
-        void submitQuestion(finalTranscript)
+      const toAsk = finalTranscript || latestTranscript
+      if (!hadError && toAsk) {
+        void submitQuestion(toAsk)
       }
     }
 
@@ -168,7 +178,7 @@ export function AskMatchPanel({ matchId, token }: AskMatchPanelProps) {
       setListening(true)
     } catch {
       setListening(false)
-      setError('Could not start voice recognition. Please try again.')
+      setError('Could not start voice recognition. Refresh the page and try again.')
     }
   }
 

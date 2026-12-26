@@ -1,5 +1,6 @@
 import bcrypt from "bcrypt";
 import { env } from "./env.js";
+import { Ball } from "../models/Ball.js";
 import { Match } from "../models/Match.js";
 import { User } from "../models/User.js";
 
@@ -8,8 +9,37 @@ export const DEMO_MATCH_ID = "demo";
 export const ensureDemoMatch = async (): Promise<void> => {
   const existing = await Match.findOne({ matchId: DEMO_MATCH_ID });
   if (existing) {
+    let dirty = false;
     if (existing.status !== "live") {
       existing.status = "live";
+      dirty = true;
+    }
+
+    // Self-heal if a prior crash inserted a Ball right before Match.save() persisted lastSeq
+    const latestBall = await Ball.findOne({ matchId: DEMO_MATCH_ID })
+      .sort({ seq: -1 })
+      .lean();
+    if (latestBall && latestBall.seq > existing.lastSeq) {
+      existing.lastSeq = latestBall.seq;
+      if (latestBall.cycle === existing.cycle && latestBall.innings === existing.currentInnings) {
+        existing.score = {
+          ...existing.score,
+          runs: latestBall.scoreAfter.runs,
+          wickets: latestBall.scoreAfter.wickets,
+          legalBalls: latestBall.scoreAfter.legalBalls,
+          overs: latestBall.scoreAfter.overs,
+          runRate: latestBall.scoreAfter.runRate,
+          currentOver: Math.floor(latestBall.scoreAfter.legalBalls / 6) + 1,
+          ballInOver: latestBall.scoreAfter.legalBalls % 6,
+        };
+      }
+      dirty = true;
+      console.warn(
+        `Reconciled demo match lastSeq to ${latestBall.seq} from latest persisted ball.`
+      );
+    }
+
+    if (dirty) {
       await existing.save();
     }
     return;

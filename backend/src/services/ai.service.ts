@@ -24,14 +24,37 @@ const ABUSIVE_PATTERNS: readonly RegExp[] = [
   /\b(hate\s+you\s+all|go\s+die|threat\s+to\s+kill)\b/i,
 ];
 
+let llmPausedUntil = 0;
+const LLM_COOLDOWN_MS = 60_000;
+
 const hasLlmKey = (): boolean => Boolean(env.LLM_API_KEY && env.LLM_API_KEY.trim().length > 0);
+
+const isLlmPaused = (): boolean => Date.now() < llmPausedUntil;
+
+const pauseLlm = (provider: string, status: number): void => {
+  llmPausedUntil = Date.now() + LLM_COOLDOWN_MS;
+  console.warn(
+    `${provider} rate limit (${status}): pausing LLM calls for ${LLM_COOLDOWN_MS / 1000}s and using fallback responses.`
+  );
+};
+
+const shouldGenerateAiCommentary = (ball: IBall): boolean => {
+  const isOverEnd = ball.isLegal && ball.legalBallsAfter > 0 && ball.legalBallsAfter % 6 === 0;
+  return (
+    ball.isWicket ||
+    ball.runsBat === 6 ||
+    ball.runsBat === 4 ||
+    ball.extrasType === "noball" ||
+    isOverEnd
+  );
+};
 
 const callLlm = async (
   systemPrompt: string,
   userPrompt: string,
   options?: { temperature?: number; maxTokens?: number; timeoutMs?: number }
 ): Promise<string | null> => {
-  if (!hasLlmKey()) {
+  if (!hasLlmKey() || isLlmPaused()) {
     return null;
   }
 
@@ -70,6 +93,10 @@ const callLlm = async (
       });
 
       if (!res.ok) {
+        if (res.status === 429) {
+          pauseLlm("Gemini", 429);
+          return null;
+        }
         const errBody = await res.text().catch(() => "");
         console.warn(`Gemini LLM error (${res.status}):`, errBody.slice(0, 220));
         return null;
@@ -109,6 +136,9 @@ const callLlm = async (
     });
 
     if (!res.ok) {
+      if (res.status === 429) {
+        pauseLlm(provider, 429);
+      }
       return null;
     }
 
@@ -129,7 +159,7 @@ const callLlm = async (
  * Persists `aiCommentary` on the Ball document and broadcasts a patch event over WebSocket.
  */
 export const generateBallCommentaryAsync = (ball: IBall): void => {
-  if (!hasLlmKey()) {
+  if (!hasLlmKey() || isLlmPaused() || !shouldGenerateAiCommentary(ball)) {
     return;
   }
 

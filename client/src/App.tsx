@@ -589,12 +589,14 @@ export default function App() {
           <div className="mobile-only-brand">
             <div
               className="brand-mark"
-              style={{ width: 32, height: 32, fontSize: 13 }}
+              style={{ width: 30, height: 30, fontSize: 12 }}
               aria-hidden="true"
             >
               KL
             </div>
-            <h1>Krikbuzz Live</h1>
+            <h1>
+              Krikbuzz <span className="brand-live-word">Live</span>
+            </h1>
           </div>
 
           <div className="topbar-meta">
@@ -612,19 +614,27 @@ export default function App() {
           <div className="topbar-actions">
             <button
               type="button"
-              className={`btn btn-sm ${wicketAlertsEnabled ? 'btn-accent' : ''}`}
+              className={`btn btn-sm alerts-btn ${wicketAlertsEnabled ? 'btn-accent' : ''}`}
               onClick={() => void handleToggleWicketAlerts()}
               aria-pressed={wicketAlertsEnabled}
-              title="Toggle browser notifications for wickets"
+              aria-label={wicketAlertsEnabled ? 'Disable match alerts' : 'Enable match alerts'}
+              title="Toggle sound & browser notifications for wickets, 6s, 4s, and match wins"
             >
-              {wicketAlertsEnabled ? '🔔 Alerts On' : '🔕 Alerts'}
+              <span aria-hidden="true">{wicketAlertsEnabled ? '🔔' : '🔕'}</span>
+              <span className="alerts-label">{wicketAlertsEnabled ? 'Alerts On' : 'Alerts'}</span>
             </button>
             {user ? (
               <>
-                <span className="badge badge-accent">
-                  {user.name} · {user.role}
+                <span className="badge badge-accent user-badge" title={`${user.name} (${user.role})`}>
+                  <span className="user-badge-name">{user.name}</span>
+                  <span className="user-badge-role"> · {user.role}</span>
                 </span>
-                <button type="button" className="btn btn-sm" onClick={handleLogout}>
+                <button
+                  type="button"
+                  className="btn btn-sm logout-btn"
+                  onClick={handleLogout}
+                  aria-label="Log out"
+                >
                   Log out
                 </button>
               </>
